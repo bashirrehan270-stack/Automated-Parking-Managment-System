@@ -1,7 +1,3 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
 package com.mycompany.automatedparkinglotsystem;
 
 import jakarta.servlet.http.Cookie;
@@ -26,7 +22,6 @@ public class ParkingController {
         this.jwtAuthFilter = jwtAuthFilter;
     }
 
-    // ================= ENTRY GATE ENDPOINTS =================
     @GetMapping("/entry/status")
     public ResponseEntity<?> getEntryStatus() {
         return ResponseEntity.ok(parkingService.getEntryDashboardStatus());
@@ -44,7 +39,6 @@ public class ParkingController {
         return ResponseEntity.ok(parkingService.processEntry(plate, type));
     }
 
-    // ================= EXIT GATE ENDPOINTS =================
     @PostMapping("/exit/lookup")
     public ResponseEntity<?> lookupExit(@RequestBody Map<String, String> body) {
         String plate = body.getOrDefault("plateNumber", "");
@@ -57,13 +51,11 @@ public class ParkingController {
         return ResponseEntity.ok(parkingService.confirmExitPayment(plate));
     }
 
-    // ================= VIEW SLOTS (ENTRY & EXIT) =================
     @GetMapping("/slots")
     public ResponseEntity<?> viewAllSlots() {
         return ResponseEntity.ok(parkingService.getAllSlotsPublicView());
     }
 
-    // ================= ADMIN PANEL (PAGES 5, 6, 7) =================
     @GetMapping("/admin/master-report")
     public ResponseEntity<?> getMasterReport() {
         return ResponseEntity.ok(parkingService.getMasterReportsAndMonthlySummary());
@@ -86,6 +78,8 @@ public class ParkingController {
 
         Cookie cookie = new Cookie("SPMS_AUTH_TOKEN", "");
         cookie.setHttpOnly(true);
+        cookie.setSecure(true);
+        cookie.setAttribute("SameSite", "Lax");
         cookie.setPath("/");
         cookie.setMaxAge(0);
         response.addCookie(cookie);
