@@ -1,9 +1,0 @@
-engines:
-  stylelint:
-    enabled: false
-  eslint:
-    enabled: false
-exclude_paths:
-  - "Frontend/package-lock.json"
-  - "**/package-lock.json"
-  - "Frontend/dist/**"
