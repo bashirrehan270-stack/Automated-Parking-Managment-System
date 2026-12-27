@@ -1,8 +1,3 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
-
 package com.mycompany.automatedparkinglotsystem;
 
 import jakarta.servlet.http.Cookie;
@@ -47,7 +42,6 @@ public class AuthController {
 
         Operator op = opOpt.get();
 
-        // Cross-Gate Shift Security Rule
         if (!op.getAssignedGate().equals(targetGate)) {
             String correctGate = switch (op.getAssignedGate()) {
                 case "ENTRY" -> "Entry Gate";
@@ -60,9 +54,10 @@ public class AuthController {
 
         String token = jwtUtil.generateToken(op.getWorkerId(), op.getFullName(), op.getAssignedGate());
 
-        // Set Secure HttpOnly Cookie (8-hour shift)
         Cookie cookie = new Cookie("SPMS_AUTH_TOKEN", token);
         cookie.setHttpOnly(true);
+        cookie.setSecure(true);
+        cookie.setAttribute("SameSite", "Lax");
         cookie.setPath("/");
         cookie.setMaxAge(8 * 60 * 60);
         response.addCookie(cookie);
@@ -81,6 +76,8 @@ public class AuthController {
 
         Cookie cookie = new Cookie("SPMS_AUTH_TOKEN", "");
         cookie.setHttpOnly(true);
+        cookie.setSecure(true);
+        cookie.setAttribute("SameSite", "Lax");
         cookie.setPath("/");
         cookie.setMaxAge(0);
         response.addCookie(cookie);
