@@ -1,10 +1,20 @@
-const BASE_URL = 'http://localhost:8080/api';
+const BASE_URL = `http://${window.location.hostname}:8080/api`;
+
+function getCsrfToken() {
+  const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+  return match ? decodeURIComponent(match[1]) : '';
+}
 
 export async function apiRequest(endpoint, method = 'GET', body = null) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (method !== 'GET') {
+    headers['X-XSRF-TOKEN'] = getCsrfToken();
+  }
+
   const options = {
     method,
-    credentials: 'include', // Sends & receives HttpOnly JWT Cookie automatically
-    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers,
   };
 
   if (body) {
