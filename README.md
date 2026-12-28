@@ -8,7 +8,6 @@ Links & Demo
 
 https://github.com/user-attachments/assets/1e84462c-76bb-4b9b-ad39-dee7c578b725
 
-
 • Live Websit: [PASTE YOUR DEMO VIDEO LINK OR DRAG & DROP .MP4 HERE]
 
 What It Does
