@@ -1,4 +1,4 @@
-const BASE_URL = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8080/Api`;
+const BASE_URL = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8080/api`;
 
 function getCsrfToken() {
   const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
