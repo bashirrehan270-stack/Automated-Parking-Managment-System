@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { apiRequest, speakVoice } from './api';
+import { ApiRequest, speakVoice } from './Api';
 
 // ========================================================
 // PAGE 3: EXIT GATE COUNTER (SILENT OPEN + AUTO-RESET FIX)
