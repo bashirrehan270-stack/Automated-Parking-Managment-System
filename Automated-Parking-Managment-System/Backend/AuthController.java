@@ -77,7 +77,7 @@ public class AuthController {
         Cookie cookie = new Cookie("SPMS_AUTH_TOKEN", "");
         cookie.setHttpOnly(true);
         cookie.setSecure(true);
-        cookie.setAttribute("SameSite", "Lax");
+        cookie.setAttribute("SameSite", "None");
         cookie.setPath("/");
         cookie.setMaxAge(0);
         response.addCookie(cookie);
