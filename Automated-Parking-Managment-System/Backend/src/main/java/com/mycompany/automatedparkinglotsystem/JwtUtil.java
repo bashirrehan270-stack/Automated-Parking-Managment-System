@@ -1,75 +1,73 @@
 package com.mycompany.automatedparkinglotsystem;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.io.Decoders;
-import io.jsonwebtoken.security.Keys;
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
+import com.auth0.jwt.interfaces.DecodedJWT;
+import com.auth0.jwt.interfaces.JWTVerifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import javax.crypto.SecretKey;
-import java.util.Date;
-import java.util.Set;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class JwtUtil {
+    private final Algorithm algorithm;
+    private final JWTVerifier verifier;
+    private final long expirationMs;
+    private final Map<String, Instant> revoked = new ConcurrentHashMap<>();
 
-    @Value("${jwt.secret}")
-    private String secretKeyBase64;
-
-    @Value("${jwt.expiration.ms}")
-    private long expirationMs;
-
-    private final Set<String> revokedTokens =
-            ConcurrentHashMap.newKeySet();
-
-    // Generate signing key
-    private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(secretKeyBase64);
-        return Keys.hmacShaKeyFor(keyBytes);
-    }
-
-    // Generate JWT token
-    public String generateToken(String workerId,
-                                String fullName,
-                                String assignedGate) {
-
-        long currentTime = System.currentTimeMillis();
-
-        return Jwts.builder()
-                .id(UUID.randomUUID().toString())
-                .subject(workerId)
-                .claim("fullName", fullName)
-                .claim("gate", assignedGate)
-                .issuedAt(new Date(currentTime))
-                .expiration(new Date(currentTime + expirationMs))
-                .signWith(getSigningKey(), Jwts.SIG.HS256)
-                .compact();
-    }
-
-    // Validate token and extract claims
-    public Claims extractAllClaims(String token) {
-
-        if (revokedTokens.contains(token)) {
-            throw new SecurityException(
-                    "Token has been revoked on logout."
-            );
+    public JwtUtil(@Value("${jwt.secret}") String secretKeyBase64,
+                   @Value("${jwt.expiration.ms}") long expirationMs) {
+        byte[] key = Base64.getDecoder().decode(secretKeyBase64);
+        if (key.length < 32 || expirationMs <= 0) {
+            throw new IllegalArgumentException("Invalid JWT signing key length or lifetime");
         }
-
-        return Jwts.parser()
-                .verifyWith(getSigningKey())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        this.algorithm = Algorithm.HMAC256(key);
+        this.expirationMs = expirationMs;
+        this.verifier = JWT.require(algorithm)
+                .withClaimPresence("exp")
+                .withClaimPresence("jti")
+                .build();
     }
 
-    // Revoke token on logout
-    public void revokeToken(String token) {
+    public String generateToken(String workerId, String fullName, String assignedGate) {
+        Instant now = Instant.now();
+        return JWT.create()
+                .withJWTId(UUID.randomUUID().toString())
+                .withSubject(workerId)
+                .withClaim("fullName", fullName)
+                .withClaim("gate", assignedGate)
+                .withIssuedAt(now)
+                .withExpiresAt(now.plusMillis(expirationMs))
+                .sign(algorithm);
+    }
 
-        if (token != null && !token.isBlank()) {
-            revokedTokens.add(token);
+    public DecodedJWT extractAllClaims(String token) {
+        if (token == null || token.length() > 4096 ||
+                token.chars().filter(ch -> ch == '.').count() != 2) {
+            throw new IllegalArgumentException("Expected a compact signed token");
+        }
+        DecodedJWT jwt = verifier.verify(token);
+        if (jwt.getId() == null || jwt.getId().isBlank() || jwt.getExpiresAt() == null ||
+                jwt.getHeaderClaim("zip").asString() != null || revoked.containsKey(jwt.getId())) {
+            throw new SecurityException("Invalid or revoked token");
+        }
+        return jwt;
+    }
+
+    public void revokeToken(String token) {
+        if (token == null || token.isBlank()) return;
+        try {
+            DecodedJWT jwt = extractAllClaims(token);
+            revoked.entrySet().removeIf(e -> !e.getValue().isAfter(Instant.now()));
+            revoked.put(jwt.getId(), jwt.getExpiresAt().toInstant());
+        } catch (com.auth0.jwt.exceptions.JWTVerificationException |
+                 IllegalArgumentException | SecurityException ignored) {
+            // Invalid, expired or previously revoked tokens cannot grant access.
         }
     }
 }

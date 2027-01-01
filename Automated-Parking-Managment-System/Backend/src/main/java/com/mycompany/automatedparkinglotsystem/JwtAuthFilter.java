@@ -1,7 +1,7 @@
 package com.mycompany.automatedparkinglotsystem;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.JwtException;
+import com.auth0.jwt.interfaces.DecodedJWT;
+import com.auth0.jwt.exceptions.JWTVerificationException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -50,10 +50,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 .getAuthentication() == null) {
 
             try {
-                Claims claims = jwtUtil.extractAllClaims(token);
+                DecodedJWT claims = jwtUtil.extractAllClaims(token);
 
                 String workerId = claims.getSubject();
-                String gate = claims.get("gate", String.class);
+                String gate = claims.getClaim("gate").asString();
 
                 if (workerId != null
                         && !workerId.isBlank()
@@ -75,7 +75,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                             .setAuthentication(auth);
                 }
 
-            } catch (JwtException | IllegalArgumentException
+            } catch (JWTVerificationException | IllegalArgumentException
                      | SecurityException ex) {
 
                 SecurityContextHolder.clearContext();
