@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://rehan909-smart-parking-backend.hf.space/api/:path*"
+      "destination": "https://smart-parking-backend-production-a988c3f5.up.railway.app/api/:path*"
     },
     {
       "source": "/(.*)",
