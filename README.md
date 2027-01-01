@@ -12,6 +12,7 @@ Links & Demo
 
 What It Does
 
+
 • Separate Gate Terminals: Entry Gate, Exit Gate, and Admin Panel have their own login screens. Operators can only sign in to their assigned gate.
 • Entry Gate Counter: Live clock, last 3 vehicle movements of the day, automatic VIP plate detection, voice announcements, and printable 80mm thermal entry tokens.
 • Exit Gate & QR Billing: Calculates parking time and hourly rates (Bike: Rs. 30/hr, Car: Rs. 50/hr, Big Vehicle: Rs. 100/hr), generates an 80mm thermal receipt with a scannable QR code, and auto-resets the payment form after printing.
