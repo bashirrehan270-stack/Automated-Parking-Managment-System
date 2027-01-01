@@ -10,18 +10,27 @@ export function ExitGate({ operator, setVoiceStatus, onOpenSlots, onLogout }) {
   const [pendingBill, setPendingBill] = useState(null);
   const [paidText, setPaidText] = useState('');
   const [finalReceipt, setFinalReceipt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const inFlight = useRef(false);
   const exitInputRef = useRef(null);
 
   // Silent startup on Exit Gate (Voice Agent stays silent when page opens)
   useEffect(() => {
     if (setVoiceStatus) setVoiceStatus('Standby (Silent Exit Terminal)');
     if (exitInputRef.current) exitInputRef.current.focus();
-  }, []);
+  }, [setVoiceStatus]);
 
   const handleLookup = async (e) => {
     e.preventDefault();
-    if (!plate.trim()) return;
+    if (!plate.trim() || inFlight.current) return;
+    setPendingBill(null);
+    setPaidText('');
+    setFinalReceipt(null);
 
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
     try {
       const res = await apiRequest('/exit/lookup', 'POST', { plateNumber: plate.trim() });
       speakVoice(res.voiceMessage, setVoiceStatus);
@@ -35,22 +44,32 @@ export function ExitGate({ operator, setVoiceStatus, onOpenSlots, onLogout }) {
         setPendingBill(res);
         setPaidText('');
         setFinalReceipt(null);
+      } else {
+        setError(res.voiceMessage || 'Vehicle not found.');
       }
     } catch (err) {
+      setError(err.message);
       speakVoice(err.message, setVoiceStatus);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
   };
 
   const handleConfirmPaid = async (e) => {
     e.preventDefault();
-    if (paidText.trim().toUpperCase() !== 'PAID' || !pendingBill) return;
+    if (paidText.trim().toUpperCase() !== 'PAID' || !pendingBill || inFlight.current) return;
 
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
     try {
       const res = await apiRequest('/exit/confirm-paid', 'POST', {
         plateNumber: pendingBill.plateNumber,
       });
 
       speakVoice(res.voiceMessage, setVoiceStatus);
+      if (!res.receipt) throw new Error('No receipt returned. Check slot status.');
       setFinalReceipt(res.receipt);
 
       // Immediately clear and hide payment section so operator is ready for next vehicle
@@ -59,7 +78,11 @@ export function ExitGate({ operator, setVoiceStatus, onOpenSlots, onLogout }) {
       setPlate('');
       if (exitInputRef.current) exitInputRef.current.focus();
     } catch (err) {
+      setError(err.message);
       speakVoice(err.message, setVoiceStatus);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
   };
 
@@ -83,26 +106,33 @@ export function ExitGate({ operator, setVoiceStatus, onOpenSlots, onLogout }) {
         <div><strong>Exit Gate Counter</strong></div>
         <div>
           <strong style={{ marginRight: '12px' }}>Operator: {operator.fullName}</strong>
-          <button className="btn btn-outline" onClick={onOpenSlots}>View Slots</button>
-          <button className="btn btn-outline" onClick={onLogout}>Logout</button>
+          <button className="btn btn-outline" disabled={busy} onClick={onOpenSlots}>View Slots</button>
+          <button className="btn btn-outline" disabled={busy} onClick={onLogout}>Logout</button>
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+      <div className="exit-cols" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
         {/* Left Panel: Lookup & Conditional Payment Prompt */}
         <div className="col-box">
           <div className="col-title">Exit Vehicle Lookup</div>
+          {error && <div className="alert-msg" role="alert">{error}</div>}
           <form onSubmit={handleLookup}>
-            <label>Enter Exiting Vehicle Number</label>
+            <label htmlFor="exit-plate">Enter Exiting Vehicle Number</label>
             <input
-              ref={exitInputRef}
+              id="exit-plate" readOnly={busy} required ref={exitInputRef}
               type="text"
               value={plate}
-              onChange={(e) => setPlate(e.target.value.toUpperCase())}
+              onChange={(e) => {
+                setPlate(e.target.value.toUpperCase());
+                setPendingBill(null);
+                setPaidText('');
+                setFinalReceipt(null);
+                setError('');
+              }}
               placeholder="Enter Vehicle Number"
               autoComplete="off"
             />
-            <button type="submit" className="btn">Check Vehicle</button>
+            <button type="submit" disabled={busy || !plate.trim()} className="btn">Check Vehicle</button>
           </form>
 
           {pendingBill && (
@@ -110,16 +140,16 @@ export function ExitGate({ operator, setVoiceStatus, onOpenSlots, onLogout }) {
               <p style={{ marginBottom: '10px', fontWeight: '600' }}>
                 Slot #{pendingBill.slotNumber} | Duration: {pendingBill.durationMinutes} min | Rate: Rs.{pendingBill.hourlyRate}/hr | Total Bill: Rs.{pendingBill.totalBill}
               </p>
-              <label>Paid? (Type PAID to confirm)</label>
+              <label htmlFor="paid">Paid? (Type PAID to confirm)</label>
               <input
                 type="text"
-                value={paidText}
+                id="paid" readOnly={busy} value={paidText}
                 onChange={(e) => setPaidText(e.target.value.toUpperCase())}
                 placeholder="Type PAID"
                 autoComplete="off"
                 autoFocus
               />
-              <button type="submit" className="btn">Confirm Paid & Generate Bill</button>
+              <button type="submit" disabled={busy || paidText.trim() !== 'PAID'} className="btn">Confirm Paid & Generate Bill</button>
             </form>
           )}
         </div>
@@ -136,7 +166,7 @@ export function ExitGate({ operator, setVoiceStatus, onOpenSlots, onLogout }) {
                 </div>
                 <div className="divider"></div>
                 <div className="line"><span>RECEIPT NO:</span><strong>{finalReceipt.receiptNo}</strong></div>
-                <div className="line"><span>DATE:</span><span>{finalReceipt.receiptDate}</span></div>
+                <div className="line"><span>DATE:</span><span>{finalReceipt.receiptDate || finalReceipt.exitTime?.slice(0, 10)}</span></div>
                 <div className="line"><span>SLOT NO:</span><strong>SLOT #{finalReceipt.slotNumber} ({finalReceipt.vehicleType})</strong></div>
                 <div className="line"><span>VEHICLE:</span><strong>{finalReceipt.plateNumber}</strong></div>
                 <div className="line"><span>ENTRY TIME:</span><span>{formatTime(finalReceipt.entryTime)}</span></div>
@@ -149,11 +179,11 @@ export function ExitGate({ operator, setVoiceStatus, onOpenSlots, onLogout }) {
                 <div className="qr-holder">
                   <QRCodeSVG
                     value={`RECEIPT:${finalReceipt.receiptNo} | PLATE:${finalReceipt.plateNumber} | SLOT:${finalReceipt.slotNumber} | PAID:Rs.${finalReceipt.totalPaid} | STATUS:${finalReceipt.paymentStatus}`}
-                    size={96}
+                    size={128} marginSize={4}
                   />
                 </div>
                 <div style={{ textAlign: 'center', fontSize: '10px', marginTop: '4px' }}>
-                  Scan QR with Phone to Verify<br />Thank you! Drive safely.
+                  Scan QR for receipt details<br />Thank you! Drive safely.
                 </div>
               </div>
               <div style={{ textAlign: 'center', marginTop: '10px' }}>
@@ -178,10 +208,30 @@ export function ViewSlots({ onBack }) {
   const [slots, setSlots] = useState([]);
   const [nowMs, setNowMs] = useState(Date.now());
 
+  const [error, setError] = useState('');
   useEffect(() => {
-    apiRequest('/slots').then(setSlots).catch(() => {});
+    let active = true;
+    let refresh;
+    const load = async () => {
+      try {
+        const data = await apiRequest('/slots');
+        if (active) {
+          setSlots(data);
+          setError('');
+        }
+      } catch (err) {
+        if (active) setError('Slot update failed. ' + err.message);
+      } finally {
+        if (active) refresh = setTimeout(load, 5000);
+      }
+    };
+    load();
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(timer);
+    return () => {
+      active = false;
+      clearTimeout(refresh);
+      clearInterval(timer);
+    };
   }, []);
 
   const formatTimer = (entryIso) => {
@@ -200,6 +250,7 @@ export function ViewSlots({ onBack }) {
         <button className="btn btn-outline" onClick={onBack}>Back to Counter</button>
       </div>
 
+      {error && <div role="alert" className="alert-msg">{error}</div>}
       <div className="slots-grid">
         {slots.map((s) => (
           <div key={s.slotNumber} className={`slot-card ${s.occupied ? 'busy' : 'free'}`}>

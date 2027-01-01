@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { apiRequest } from './api';
 import EntryGate from './EntryGate';
-import { ExitGate, ViewSlots } from './ExitAndSlots';
+import { ExitGate, ViewSlots } from './ExitandSlots';
 import AdminPanel from './AdminPanel';
 
 export default function App() {
+  const hasWelcomedRef = useRef(false);
+  const [busy, setBusy] = useState(false);
   const [targetGate, setTargetGate] = useState('ENTRY');
   const [user, setUser] = useState(null);
   const [viewSlotsMode, setViewSlotsMode] = useState(false);
@@ -15,6 +17,7 @@ export default function App() {
   const [voiceStatus, setVoiceStatus] = useState('Standby');
 
   const switchLoginGate = (gate) => {
+    if (busy) return;
     setTargetGate(gate);
     setLoginError('');
     setWorkerId('');
@@ -23,31 +26,50 @@ export default function App() {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
     setLoginError('');
 
     try {
       const loggedUser = await apiRequest('/auth/login', 'POST', {
-        workerId,
+        workerId: workerId.trim(),
         password,
         targetGate,
       });
+      if (loggedUser?.assignedGate !== targetGate || !loggedUser.workerId) {
+        throw new Error('Unexpected login response. Please check the API connection.');
+      }
+      hasWelcomedRef.current = false;
       setUser(loggedUser);
       setViewSlotsMode(false);
       setWorkerId('');
       setPassword('');
     } catch (err) {
       setLoginError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleLogout = async () => {
-    try {
-      await apiRequest('/auth/logout', 'POST');
-    } catch {}
-    sessionStorage.clear();
+  const clearTerminal = () => {
+    hasWelcomedRef.current = false;
     setUser(null);
+    setLoginError('');
     setViewSlotsMode(false);
     setVoiceStatus('Standby');
+  };
+
+  const handleLogout = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await apiRequest('/auth/logout', 'POST');
+      clearTerminal();
+    } catch (err) {
+      setLoginError('Logout could not be confirmed. ' + err.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const getLoginHeading = () => {
@@ -58,17 +80,18 @@ export default function App() {
 
   return (
     <div>
+      {/* Minimalist Top Bar */}
       <div className="gate-bar">
         <div className="gate-links">
           {!user ? (
             <>
-              <button className={targetGate === 'ENTRY' ? 'active' : ''} onClick={() => switchLoginGate('ENTRY')}>
+              <button disabled={busy} className={targetGate === 'ENTRY' ? 'active' : ''} onClick={() => switchLoginGate('ENTRY')}>
                 Entry Gate Login
               </button>
-              <button className={targetGate === 'EXIT' ? 'active' : ''} onClick={() => switchLoginGate('EXIT')}>
+              <button disabled={busy} className={targetGate === 'EXIT' ? 'active' : ''} onClick={() => switchLoginGate('EXIT')}>
                 Exit Gate Login
               </button>
-              <button className={targetGate === 'ADMIN' ? 'active' : ''} onClick={() => switchLoginGate('ADMIN')}>
+              <button disabled={busy} className={targetGate === 'ADMIN' ? 'active' : ''} onClick={() => switchLoginGate('ADMIN')}>
                 Admin Panel
               </button>
             </>
@@ -81,42 +104,48 @@ export default function App() {
         <div className="voice-strip">Voice Agent: {voiceStatus}</div>
       </div>
 
+      {user && loginError && <div role="alert" className="alert-msg">{loginError}</div>}
+
+      {/* PAGE 1: GATE-SPECIFIC CORPORATE LOGIN (ZERO HINTS) */}
       {!user && (
         <div className="page-wrap">
           <div className="login-wrap">
             <h2>{getLoginHeading()}</h2>
             {loginError && <div className="alert-msg">{loginError}</div>}
             <form onSubmit={handleLogin}>
-              <label>Worker ID</label>
+              <label htmlFor="worker-id">Worker ID</label>
               <input
-                type="text"
+                id="worker-id" required type="text"
                 value={workerId}
                 onChange={(e) => setWorkerId(e.target.value.toUpperCase())}
                 placeholder="Enter Assigned ID"
                 autoComplete="off"
                 autoFocus
               />
-              <label>Password</label>
+              <label htmlFor="worker-password">Password</label>
               <input
-                type="password"
+                id="worker-password" required type="password" autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter Password"
               />
-              <button type="submit" className="btn" style={{ width: '100%' }}>
-                Login
+              <button disabled={busy} type="submit" className="btn" style={{ width: '100%' }}>
+                {busy ? 'Logging in...' : 'Login'}
               </button>
             </form>
           </div>
         </div>
       )}
 
+      {/* PAGE 4: READ-ONLY VIEW SLOTS (ENTRY & EXIT OPERATORS) */}
       {user && viewSlotsMode && (
         <ViewSlots onBack={() => setViewSlotsMode(false)} />
       )}
 
+      {/* PAGE 2: ENTRY GATE COUNTER */}
       {user && !viewSlotsMode && user.assignedGate === 'ENTRY' && (
         <EntryGate
+          hasWelcomedRef={hasWelcomedRef}
           operator={user}
           setVoiceStatus={setVoiceStatus}
           onOpenSlots={() => setViewSlotsMode(true)}
@@ -124,6 +153,7 @@ export default function App() {
         />
       )}
 
+      {/* PAGE 3: EXIT GATE COUNTER */}
       {user && !viewSlotsMode && user.assignedGate === 'EXIT' && (
         <ExitGate
           operator={user}
@@ -133,9 +163,15 @@ export default function App() {
         />
       )}
 
+      {/* PAGES 5, 6, & 7: ADMIN PANEL */}
       {user && user.assignedGate === 'ADMIN' && (
-        <AdminPanel setVoiceStatus={setVoiceStatus} onLogout={handleLogout} />
+        <AdminPanel
+          onShutdown={clearTerminal}
+          setVoiceStatus={setVoiceStatus}
+          onLogout={handleLogout}
+        />
       )}
     </div>
   );
 }
+

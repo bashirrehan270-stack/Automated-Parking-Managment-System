@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiRequest, speakVoice } from './api';
 
-export default function AdminPanel({ setVoiceStatus, onLogout }) {
+export default function AdminPanel({ setVoiceStatus, onLogout, onShutdown }) {
   const [subPage, setSubPage] = useState('master');
   const [masterData, setMasterData] = useState({ dailyReports: [], monthlyReady: false, daysRecorded: 0 });
   const [liveToday, setLiveToday] = useState(null);
@@ -21,6 +21,7 @@ export default function AdminPanel({ setVoiceStatus, onLogout }) {
     try {
       const data = await apiRequest('/admin/live-end-day');
       setLiveToday(data);
+      // Page 6 Voice Rule: Speaks only Date, Total Vehicles, and Total Revenue
       speakVoice(data.voiceMessage, setVoiceStatus);
     } catch (err) {
       speakVoice(err.message, setVoiceStatus);
@@ -40,7 +41,7 @@ export default function AdminPanel({ setVoiceStatus, onLogout }) {
     try {
       const res = await apiRequest('/admin/shutdown', 'POST');
       speakVoice(res.voiceMessage, setVoiceStatus);
-      onLogout();
+      onShutdown();
     } catch (err) {
       speakVoice(err.message, setVoiceStatus);
     }
@@ -62,6 +63,7 @@ export default function AdminPanel({ setVoiceStatus, onLogout }) {
         </div>
       </div>
 
+      {/* PAGE 5: MASTER REPORT (DAY-BY-DAY + AUTO 30-DAY MONTHLY REPORT) */}
       {subPage === 'master' && (
         <div className="col-box">
           <div className="col-title">Master Report (Day-by-Day & Auto 30-Day Monthly Report)</div>
@@ -79,8 +81,8 @@ export default function AdminPanel({ setVoiceStatus, onLogout }) {
             </thead>
             <tbody>
               {masterData.dailyReports.length > 0 ? (
-                masterData.dailyReports.map((r, idx) => (
-                  <tr key={idx}>
+                masterData.dailyReports.map((r) => (
+                  <tr key={r.reportDate}>
                     <td>{r.reportDate}</td>
                     <td>{r.totalVehicles}</td>
                     <td>{r.bikes}</td>
@@ -114,6 +116,7 @@ export default function AdminPanel({ setVoiceStatus, onLogout }) {
         </div>
       )}
 
+      {/* PAGE 6: LIVE TODAY-ONLY REPORT */}
       {subPage === 'endday' && liveToday && (
         <div className="col-box">
           <div className="col-title">Today's Live Report (Up to Current Time)</div>
@@ -126,6 +129,7 @@ export default function AdminPanel({ setVoiceStatus, onLogout }) {
         </div>
       )}
 
+      {/* PAGE 7: SYSTEM SHUTDOWN */}
       {subPage === 'shutdown' && (
         <div className="col-box">
           <div className="col-title">System Shutdown</div>

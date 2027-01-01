@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { apiRequest, speakVoice } from './api';
 
-export default function EntryGate({ operator, setVoiceStatus, onOpenSlots, onLogout }) {
+export default function EntryGate({ hasWelcomedRef, operator, setVoiceStatus, onOpenSlots, onLogout }) {
   const [status, setStatus] = useState({ totalSlots: 10, filledSlots: 0, leftSlots: 10, isFull: false, recentMovements: [] });
   const [now, setNow] = useState(new Date());
   const [plate, setPlate] = useState('');
@@ -9,13 +9,20 @@ export default function EntryGate({ operator, setVoiceStatus, onOpenSlots, onLog
   const [vehicleType, setVehicleType] = useState('CAR');
   const [token, setToken] = useState(null);
 
-       const loadEntryStatus = async (announceStartup = false) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [statusError, setStatusError] = useState('');
+  const requestId = useRef(0);
+  const submitting = useRef(false);
+  const loadEntryStatus = useCallback(async (announceStartup = false) => {
+    const id = ++requestId.current;
     try {
       const data = await apiRequest('/entry/status');
+      if (id !== requestId.current) return;
       setStatus(data);
-      const welcomeKey = `spms_welcomed_${operator.workerId}`;
-      if (announceStartup && !sessionStorage.getItem(welcomeKey)) {
-        sessionStorage.setItem(welcomeKey, 'true');
+      setStatusError('');
+      if (announceStartup && !hasWelcomedRef.current) {
+        hasWelcomedRef.current = true;
         const dateStr = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
         const timeStr = new Date().toLocaleTimeString();
         speakVoice(
@@ -24,35 +31,54 @@ export default function EntryGate({ operator, setVoiceStatus, onOpenSlots, onLog
         );
       }
     } catch (err) {
-      speakVoice(err.message, setVoiceStatus);
+      if (id === requestId.current) setStatusError(err.message);
     }
-  };
+  }, [operator.fullName, hasWelcomedRef, setVoiceStatus]);
 
   useEffect(() => {
     loadEntryStatus(true);
     const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    const refresh = setInterval(() => loadEntryStatus(true), 10000);
+    return () => {
+      ++requestId.current;
+      clearInterval(timer);
+      clearInterval(refresh);
+    };
+  }, [loadEntryStatus]);
 
-  const handlePlateChange = async (val) => {
-    const clean = val.toUpperCase();
-    setPlate(clean);
-    if (clean.trim().length >= 3) {
+  useEffect(() => {
+    const number = plate.trim();
+    if (number.length < 3) return;
+    let active = true;
+    const timer = setTimeout(async () => {
       try {
-        const res = await apiRequest(`/entry/check-vip?plate=${encodeURIComponent(clean.trim())}`);
-        setIsVip(res.isVip);
+        const res = await apiRequest('/entry/check-vip?plate=' + encodeURIComponent(number));
+        if (active) setIsVip(res.isVip === true);
       } catch {
-        setIsVip(false);
+        // The backend also checks the plate during submission.
+        if (active) setIsVip(false);
       }
-    } else {
-      setIsVip(false);
-    }
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [plate]);
+
+  const handlePlateChange = (value) => {
+    setPlate(value.toUpperCase());
+    setIsVip(false);
+    setToken(null);
+    setError('');
   };
 
   const handleEntrySubmit = async (e) => {
     e.preventDefault();
-    if (!plate.trim()) return;
-
+    if (!plate.trim() || submitting.current || status.isFull) return;
+    submitting.current = true;
+    setBusy(true);
+    setError('');
+    setToken(null);
     try {
       const res = await apiRequest('/entry/park', 'POST', {
         plateNumber: plate.trim(),
@@ -63,15 +89,21 @@ export default function EntryGate({ operator, setVoiceStatus, onOpenSlots, onLog
 
       if (res.status === 'NORMAL_PARKED') {
         setToken(res);
-      } else if (res.status === 'VIP_PARKED') {
-        setToken(null);
+      } else if (res.status !== 'VIP_PARKED') {
+        setError(res.voiceMessage);
+        loadEntryStatus(false);
+        return;
       }
 
       setPlate('');
       setIsVip(false);
       loadEntryStatus(false);
     } catch (err) {
+      setError(err.message);
       speakVoice(err.message, setVoiceStatus);
+    } finally {
+      submitting.current = false;
+      setBusy(false);
     }
   };
 
@@ -87,11 +119,12 @@ export default function EntryGate({ operator, setVoiceStatus, onOpenSlots, onLog
         </div>
         <div>
           <strong style={{ marginRight: '12px' }}>Operator: {operator.fullName}</strong>
-          <button className="btn btn-outline" onClick={onOpenSlots}>View Slots</button>
-          <button className="btn btn-outline" onClick={onLogout}>Logout</button>
+          <button className="btn btn-outline" disabled={busy} onClick={onOpenSlots}>View Slots</button>
+          <button className="btn btn-outline" disabled={busy} onClick={onLogout}>Logout</button>
         </div>
       </div>
 
+      {statusError && <div className="alert-msg" role="alert">{statusError}</div>}
       {/* 3-Column Corporate Layout */}
       <div className="three-cols">
         {/* Column 1: Live Clock & Last 3 Movements */}
@@ -121,15 +154,16 @@ export default function EntryGate({ operator, setVoiceStatus, onOpenSlots, onLog
         {/* Column 2: Fast Vehicle Entry */}
         <div className="col-box">
           <div className="col-title">2. Vehicle Entry</div>
+          {error && <div className="alert-msg" role="alert">{error}</div>}
           {status.isFull ? (
             <div style={{ color: '#dc2626', fontWeight: '700', padding: '20px 0' }}>
               PARKING FULL — NO ENTRY ALLOWED
             </div>
           ) : (
             <form onSubmit={handleEntrySubmit}>
-              <label>Vehicle Number</label>
+              <label htmlFor="plate">Vehicle Number</label>
               <input
-                type="text"
+                id="plate" required readOnly={busy} type="text"
                 value={plate}
                 onChange={(e) => handlePlateChange(e.target.value)}
                 placeholder="Enter Vehicle Number"
@@ -138,15 +172,15 @@ export default function EntryGate({ operator, setVoiceStatus, onOpenSlots, onLog
               />
               {!isVip && (
                 <div>
-                  <label>Vehicle Type</label>
-                  <select value={vehicleType} onChange={(e) => setVehicleType(e.target.value)}>
+                  <label htmlFor="vehicle-type">Vehicle Type</label>
+                  <select id="vehicle-type" disabled={busy} value={vehicleType} onChange={(e) => setVehicleType(e.target.value)}>
                     <option value="CAR">Car (Rs. 50/hr)</option>
                     <option value="BIKE">Bike (Rs. 30/hr)</option>
                     <option value="BIG">Big Vehicle (Rs. 100/hr)</option>
                   </select>
                 </div>
               )}
-              <button type="submit" className="btn" style={{ width: '100%' }}>
+              <button type="submit" disabled={busy || !plate.trim()} className="btn" style={{ width: '100%' }}>
                 Enter Vehicle
               </button>
             </form>
