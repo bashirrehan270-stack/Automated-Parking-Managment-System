@@ -258,7 +258,14 @@ public class ParkingService {
             map.put("slotNumber", s.getSlotNumber());
             map.put("occupied", s.isOccupied());
             map.put("plateNumber", s.isOccupied() ? s.getCurrentPlate() : "Available");
-            map.put("entryTime", s.getEntryTime()); // Frontend calculates live ticking seconds
+            map.put("entryTime",
+                s.getEntryTime() == null
+                       ? null
+                       : s.getEntryTime()
+                           .atZone(java.time.ZoneId.systemDefault())
+                           .toInstant()
+                           .toString()
+        );
             list.add(map);
         }
         return list;
