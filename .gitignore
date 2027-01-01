@@ -1,0 +1,16 @@
+target/
+node_modules/
+dist/
+data/
+.env
+.env.*
+!.env.example
+*.log
+*.class
+*.mv.db
+*.trace.db
+.vscode/
+.idea/
+hs_err_pid*
+Thumbs.db
+.DS_Store
